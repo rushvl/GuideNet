@@ -13,7 +13,10 @@ import augs
 import models
 import datasets
 import optimizers
-import encoding
+try:
+    import encoding
+except ImportError:
+    encoding = None
 import criteria
 from PIL import Image
 
@@ -165,9 +168,12 @@ def init_cuda(net, criterion, metric):
     net.cuda()
     criterion.cuda()
     metric.cuda()
-    net = encoding.parallel.DataParallelModel(net)
-    criterion = encoding.parallel.DataParallelCriterion(criterion)
-    metric = encoding.parallel.DataParallelCriterion(metric)
+    if encoding is not None:
+        net = encoding.parallel.DataParallelModel(net)
+        criterion = encoding.parallel.DataParallelCriterion(criterion)
+        metric = encoding.parallel.DataParallelCriterion(metric)
+    else:
+        net = torch.nn.DataParallel(net)
     torch.backends.cudnn.benchmark = True
     return net, criterion, metric
 

@@ -10,8 +10,26 @@ import torch.nn as nn
 from scipy.stats import truncnorm
 import math
 from torch.autograd import Function
-import encoding
-import GuideConv
+
+try:
+    import encoding
+    SyncBatchNorm = encoding.nn.SyncBatchNorm
+except ImportError:
+    SyncBatchNorm = nn.BatchNorm2d
+
+try:
+    import GuideConv
+    has_guideconv = True
+except ImportError:
+    has_guideconv = False
+
+def conv2d_local_pytorch(x, y):
+    B, C, H, W = x.shape
+    K = int((y.shape[1] // C) ** 0.5)
+    x_unfold = nn.functional.unfold(x, kernel_size=K, padding=(K - 1) // 2)
+    x_unfold = x_unfold.view(B, C, K * K, H, W)
+    y_reshaped = y.view(B, C, K * K, H, W)
+    return (x_unfold * y_reshaped).sum(dim=2)
 
 __all__ = [
     'GN',
@@ -50,8 +68,10 @@ class Conv2dLocal(nn.Module):
         super().__init__()
 
     def forward(self, input, weight):
-        output = Conv2dLocal_F.apply(input, weight)
-        return output
+        if has_guideconv and input.is_cuda:
+            return Conv2dLocal_F.apply(input, weight)
+        else:
+            return conv2d_local_pytorch(input, weight)
 
 
 class Basic2d(nn.Module):
@@ -311,8 +331,8 @@ class GuideNet(nn.Module):
 
 
 def GN():
-    return GuideNet(norm_layer=encoding.nn.SyncBatchNorm, guide=Guide)
+    return GuideNet(norm_layer=SyncBatchNorm, guide=Guide)
 
 
 def GNS():
-    return GuideNet(norm_layer=encoding.nn.SyncBatchNorm, guide=Guide, weight_ks=1)
+    return GuideNet(norm_layer=SyncBatchNorm, guide=Guide, weight_ks=1)
